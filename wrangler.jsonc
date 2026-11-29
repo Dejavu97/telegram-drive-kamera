@@ -5,15 +5,14 @@
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "triggers": {
-    "crons": ["0 2 * * *"]
-  },
   "vars": {
     "TELEGRAM_STORAGE_PROVIDER": "bot-api",
     "MAX_UPLOAD_BYTES": "20000000",
     "MAX_PHOTOS_PER_EVENT": "12",
     "MAX_EVENT_BYTES": "1073741824",
-    "DEFAULT_RETENTION_DAYS": "1"
+    "DEFAULT_RETENTION_DAYS": "1",
+    "CAMERA_RETENTION_DISABLED": "true",
+    "CAMERA_CORS_ORIGINS": "https://byaruna.com,https://www.byaruna.com"
   },
   "d1_databases": [
     {
