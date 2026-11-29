@@ -5,7 +5,23 @@ import { createD1Store } from './d1-store.mjs';
 import { TelegramBotStorage, TelegramStorage } from './telegram.mjs';
 
 const app = new Hono();
+app.use('*', async (c, next) => {
+  const origin = c.req.header('Origin');
+  const allowed = String(c.env.CAMERA_CORS_ORIGINS || '').split(',').map((value) => value.trim()).filter(Boolean);
+  if (origin && allowed.includes(origin)) {
+    c.header('Access-Control-Allow-Origin', origin);
+    c.header('Vary', 'Origin');
+    c.header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    c.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    c.header('Access-Control-Expose-Headers', 'Content-Length, Content-Disposition');
+    c.header('Access-Control-Max-Age', '600');
+  }
+  if (c.req.method === 'OPTIONS') return c.body(null, 204);
+  return next();
+});
 const now = () => Date.now();
+const retentionDisabled = (env) => env.CAMERA_RETENTION_DISABLED === 'true';
+const eventExpired = (event, env) => !retentionDisabled(env) && event.expires_at <= now();
 const token = () => randomBytes(32).toString('base64url');
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const tokenHash = (secret, value) => createHmac('sha256', secret).update(value).digest('hex');
@@ -97,7 +113,8 @@ app.use('*', async (c, next) => {
 app.get('/health', (c) => {
   const config = configured(c.env);
   return c.json({ ok: true, runtime: 'cloudflare-workers',
-    storage: config ? `telegram-${config.provider}-configured` : 'telegram-not-configured' });
+    storage: config ? `telegram-${config.provider}-configured` : 'telegram-not-configured',
+    retention: retentionDisabled(c.env) ? 'disabled-internal-test' : 'enabled' });
 });
 
 app.post('/v1/events', async (c) => {
@@ -114,7 +131,8 @@ app.post('/v1/events', async (c) => {
   const id = randomUUID();
   const createdAt = now();
   const retentionDays = telegramConfig?.provider === 'bot-api' ? 1 : Number(c.env.DEFAULT_RETENTION_DAYS || 90);
-  const expiresAt = createdAt + (parsed.data.retentionDays ?? retentionDays) * 86400_000;
+  const expiresAt = retentionDisabled(c.env) ? 8_640_000_000_000_000
+    : createdAt + (parsed.data.retentionDays ?? retentionDays) * 86400_000;
   await c.get('store').createEvent({ id, ownerRef: parsed.data.ownerRef,
     visibility: parsed.data.visibility, uploadHash: tokenHash(c.env.ADMIN_TOKEN, uploadToken),
     galleryHash: tokenHash(c.env.ADMIN_TOKEN, galleryToken), expiresAt, now: createdAt });
@@ -127,7 +145,7 @@ app.post('/v1/upload/:token', async (c) => {
   const store = c.get('store');
   const uploadHash = tokenHash(c.env.ADMIN_TOKEN, c.req.param('token'));
   const event = await store.eventByUploadHash(uploadHash);
-  if (!event || event.expires_at <= now() || event.closed_at) return c.json({ error: 'upload_link_expired' }, 410);
+  if (!event || eventExpired(event, c.env) || event.closed_at) return c.json({ error: 'upload_link_expired' }, 410);
   const form = await c.req.formData();
   const file = form.get('file');
   const providerMax = telegramConfig.provider === 'bot-api' ? 20_000_000 : 75 * 1024 * 1024;
@@ -164,7 +182,7 @@ app.post('/v1/upload/:token', async (c) => {
 
 app.get('/v1/galleries/:token', async (c) => {
   const event = await c.get('store').eventByGalleryHash(tokenHash(c.env.ADMIN_TOKEN, c.req.param('token')));
-  if (!event || event.expires_at <= now()) return c.json({ error: 'gallery_not_found' }, 404);
+  if (!event || eventExpired(event, c.env)) return c.json({ error: 'gallery_not_found' }, 404);
   const photos = await c.get('store').listPhotos(event.id);
   return c.json({ id: event.id, visibility: event.visibility, expiresAt: event.expires_at,
     photos: photos.map(({ id, original_name: name, mime_type: mimeType, byte_size: byteSize, created_at: createdAt }) => ({
@@ -178,7 +196,7 @@ app.get('/v1/galleries/:token/photos/:photoId', async (c) => {
   if (!telegramConfig) return c.json({ error: 'storage_not_configured' }, 503);
   const store = c.get('store');
   const event = await store.eventByGalleryHash(tokenHash(c.env.ADMIN_TOKEN, c.req.param('token')));
-  if (!event || event.expires_at <= now()) return c.json({ error: 'photo_not_found' }, 404);
+  if (!event || eventExpired(event, c.env)) return c.json({ error: 'photo_not_found' }, 404);
   const photo = await store.photo(c.req.param('photoId'), event.id);
   if (!photo) return c.json({ error: 'photo_not_found' }, 404);
   const storage = createTelegramStorage(telegramConfig);
@@ -250,6 +268,7 @@ app.post('/v1/events/:eventId/rotate-gallery-link', async (c) => {
 });
 
 async function cleanupExpiredMedia(env) {
+  if (retentionDisabled(env)) return { skipped: 'retention_disabled', deleted: 0, failed: 0, eventsVisited: 0 };
   const telegramConfig = configured(env);
   if (!telegramConfig) return { skipped: 'storage_not_configured', deleted: 0, failed: 0, eventsVisited: 0 };
   const store = createD1Store(env.DB);
@@ -288,7 +307,7 @@ async function cleanupExpiredMedia(env) {
 app.post('/internal/cleanup', async (c) => {
   if (!adminOK(c.req.header('Authorization'), c.env.ADMIN_TOKEN)) return c.json({ error: 'unauthorized' }, 401);
   const result = await cleanupExpiredMedia(c.env);
-  if (result.skipped) return c.json({ error: result.skipped }, 503);
+  if (result.skipped) return c.json(result);
   return c.json(result);
 });
 
