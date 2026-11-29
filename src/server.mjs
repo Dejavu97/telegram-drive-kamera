@@ -18,6 +18,11 @@ const now = () => Date.now();
 const tokenHash = (token) => createHmac('sha256', config.adminToken).update(token).digest('hex');
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const randomToken = () => randomBytes(32).toString('base64url');
+const requestWindows = new Map();
+const rateLimits = new Map([
+  ['/v1/upload/', { limit: 12, windowMs: 60_000 }],
+  ['/v1/galleries/', { limit: 120, windowMs: 60_000 }],
+]);
 const bearerOK = (header) => {
   const supplied = header?.replace(/^Bearer\s+/i, '') ?? '';
   const a = createHash('sha256').update(supplied).digest();
@@ -42,9 +47,28 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
+  c.header('Cross-Origin-Resource-Policy', 'same-site');
   c.header('X-Frame-Options', 'DENY');
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   await next();
+});
+
+app.use('/v1/*', async (c, next) => {
+  const rule = [...rateLimits].find(([prefix]) => c.req.path.startsWith(prefix))?.[1];
+  if (!rule) return next();
+  const address = c.env?.incoming?.socket?.remoteAddress ?? 'unknown';
+  const key = `${address}:${c.req.path.split('/').slice(1, 3).join('/')}`;
+  const time = now();
+  const current = requestWindows.get(key);
+  if (!current || current.resetAt <= time) requestWindows.set(key, { count: 1, resetAt: time + rule.windowMs });
+  else if (current.count >= rule.limit) {
+    c.header('Retry-After', String(Math.ceil((current.resetAt - time) / 1000)));
+    return c.json({ error: 'rate_limited' }, 429);
+  } else current.count += 1;
+  if (requestWindows.size > 10_000) {
+    for (const [entry, value] of requestWindows) if (value.resetAt <= time) requestWindows.delete(entry);
+  }
+  return next();
 });
 
 app.get('/health', (c) => c.json({ ok: true, storage: config.telegram ? 'telegram-mtproto-configured' : 'telegram-not-configured' }));
@@ -64,7 +88,7 @@ app.post('/v1/events', async (c) => {
   return c.json({ id, uploadToken, galleryToken, visibility: parsed.data.visibility, expiresAt }, 201);
 });
 
-app.post('/v1/upload/:token', bodyLimit({ maxSize: config.maxUploadBytes, onError: (c) => c.json({ error: 'file_too_large', maxBytes: config.maxUploadBytes }, 413) }), async (c) => {
+app.post('/v1/upload/:token', bodyLimit({ maxSize: config.maxUploadBytes + 1024 * 1024, onError: (c) => c.json({ error: 'file_too_large', maxBytes: config.maxUploadBytes }, 413) }), async (c) => {
   if (!config.telegram) return c.json({ error: 'storage_not_configured' }, 503);
   const event = store.eventByUploadHash(tokenHash(c.req.param('token')));
   if (!event || event.expires_at <= now() || event.closed_at) return c.json({ error: 'upload_link_expired' }, 410);

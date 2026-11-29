@@ -28,8 +28,7 @@ export class TelegramStorage {
     if (this.client) return this.client;
     const { TelegramClient } = await import('teleproto');
     const { StringSession } = await import('teleproto/sessions/index.js');
-    const encryptedSession = process.env.TELEGRAM_SESSION;
-    const session = encryptedSession ? unsealSession(encryptedSession, this.config.sessionKey) : '';
+    const session = unsealSession(this.config.encryptedSession, this.config.sessionKey);
     this.client = new TelegramClient(new StringSession(session), this.config.apiId, this.config.apiHash,
       { connectionRetries: 3, useWSS: false });
     await this.client.connect();

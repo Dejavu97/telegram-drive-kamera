@@ -19,7 +19,7 @@ Early foundation only. No Telegram account, API credentials, hosting, or product
 2. Leave all Telegram settings empty until a dedicated service account and private channel are prepared.
 3. Install dependencies with `npm install`.
 4. Run `npm run check`, then `npm start`.
-5. Configure `TELEGRAM_SESSION` as an AES-256-GCM sealed Teleproto StringSession; its key is `TELEGRAM_SESSION_KEY`. The interactive Telegram login/onboarding command has not been implemented yet.
+5. Run `npm run setup:telegram` in a trusted local terminal after setting `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, and a random `TELEGRAM_SESSION_KEY`. The command prompts for the service account login/2FA and prints an AES-256-GCM encrypted session. Save that output directly in the host secret manager as `TELEGRAM_SESSION`; never commit it or send it in chat.
 
 The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front of it; do not expose the Node process directly to the Internet.
 
@@ -40,7 +40,8 @@ The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front 
 - Enforce per-event photo and total-byte caps with `MAX_PHOTOS_PER_EVENT` (default 12) and `MAX_EVENT_BYTES` (default 1 GiB), plus a per-file cap with `MAX_UPLOAD_BYTES` (default 75 MiB). SQLite reservations prevent concurrent uploads from exceeding the event caps; stale reservations expire after 15 minutes.
 - Use random, high-entropy event tokens; store only HMAC hashes in SQLite.
 - Default retention is 90 days. `POST /internal/cleanup` runs bounded deletion and retries rows marked `deleting`; schedule it from a trusted internal cron after deployment.
-- Gallery URLs are bearer secrets. Anyone possessing one can view the gallery; do not put names, phone numbers, or event details in URLs. Visibility currently controls policy/intent only; a couple login and ACL are not implemented.
+- Gallery URLs are bearer secrets. Anyone possessing one can view the gallery; do not put names, phone numbers, or event details in URLs. “Private” means unlisted and accessible only to people given the secret link; it is not account-based access control.
+- Uploads are rate-limited in-process by remote IP. Use a single server process behind a trusted proxy; add edge-level rate limits before horizontal scaling.
 - `POST /v1/events/:eventId/close` closes uploads without deleting the gallery.
 - `POST /internal/cleanup` requires the admin bearer token and can be scheduled by a trusted internal cron. Deletion retries are bounded to 100 photos per invocation.
 - Telegram storage is not promised as durable archival storage or compliant backup. Maintain an independent restore/export plan before launch.
