@@ -90,7 +90,7 @@ export function createD1Store(db) {
       return prepare('UPDATE events SET gallery_token_hash = ? WHERE id = ?', hash, id).run();
     },
     async expiredPhotos(now, limit) {
-      return rows(prepare('SELECT * FROM photos WHERE expires_at <= ? ORDER BY expires_at LIMIT ?', now, limit));
+      return rows(prepare("SELECT * FROM photos WHERE expires_at <= ? AND state = 'ready' ORDER BY expires_at LIMIT ?", now, limit));
     },
     async deletingPhotos(limit) {
       return rows(prepare("SELECT * FROM photos WHERE state = 'deleting' ORDER BY expires_at LIMIT ?", limit));

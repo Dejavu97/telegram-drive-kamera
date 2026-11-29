@@ -237,9 +237,10 @@ async function cleanupExpiredMedia(env) {
   let deleted = 0;
   let failed = 0;
   try {
-    const due = await store.expiredPhotos(now(), limit);
+    const retryable = await store.deletingPhotos(limit);
+    const due = await store.expiredPhotos(now(), Math.max(0, limit - retryable.length));
     for (const photo of due) await store.markPhotoDeleting(photo.id);
-    const retryable = [...due, ...await store.deletingPhotos(limit)];
+    retryable.push(...due);
     const seen = new Set();
     for (const photo of retryable) {
       if (seen.has(photo.id)) continue;

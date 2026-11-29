@@ -12,7 +12,7 @@ The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001
 
 1. Install dependencies and authenticate Wrangler with the intended Cloudflare account.
 2. Apply the D1 migration with `npm run db:migrate:remote`.
-3. Set `ADMIN_TOKEN` as a Worker secret. Configure the five Telegram secrets only after the dedicated service account and private channel are ready.
+3. Set `ADMIN_TOKEN` as a Worker secret. After the dedicated service account and private channel are ready, configure these five Telegram secrets: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_KEY`, `TELEGRAM_SESSION`, and `TELEGRAM_STORAGE_CHAT_ID`.
 4. Deploy with `npm run deploy:cf-preview` and check `/health`.
 
 The Worker uses D1 for event metadata, keeps Telegram as the original-photo store, and streams photo parts to/from MTProto to avoid buffering full images. The Telegram transport is explicitly WebSocket for Workers. The upload path and Telegram library compatibility still need an end-to-end staging check before real guest photos are accepted. Workers Free has a 10 ms CPU limit; use a Workers plan that allows enough CPU time for MTProto requests. The account/domain request-body limit must also remain above the configured 75 MiB upload limit.
