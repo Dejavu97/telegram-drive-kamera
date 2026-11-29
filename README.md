@@ -10,10 +10,40 @@ Preview migration to Cloudflare Workers and D1 is in progress. The preview datab
 
 The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001_initial.sql`. `wrangler.jsonc` targets the dedicated `byaruna-camera-vault-preview` Worker and D1 database. Do not change it to production resources until staging behavior and data retention have been reviewed.
 
-1. Install dependencies and authenticate Wrangler with the intended Cloudflare account.
-2. Apply the D1 migration with `npm run db:migrate:remote`.
-3. Set `ADMIN_TOKEN` as a Worker secret. After the dedicated service account and private channel are ready, configure these five Telegram secrets: `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_KEY`, `TELEGRAM_SESSION`, and `TELEGRAM_STORAGE_CHAT_ID`.
-4. Deploy with `npm run deploy:cf-preview` and check `/health`.
+1. Apply the D1 migration with `npm run db:migrate:remote` if setting up a new preview database.
+2. Prepare the Telegram secrets locally using the instructions below. Do not paste secret values into chat or GitHub.
+3. In Cloudflare Dashboard, open **Workers & Pages → byaruna-telegram-photo-vault-preview → Settings → Variables and Secrets**. Add `ADMIN_TOKEN` and the five Telegram values as **Secret** entries, then deploy the changes.
+4. Check `/health`. `telegram-mtproto-configured` means all five Telegram values are present; it does not prove the Telegram session or channel is valid.
+
+### Prepare Telegram secrets
+
+Use a dedicated Telegram account for this storage service rather than a personal account. Create a private broadcast channel with that account and keep it private. Telegram's [official API setup guide](https://core.telegram.org/api/obtaining_api_id) explains how to get `api_id` and `api_hash` from `my.telegram.org` while signed in to the service account.
+
+1. On a trusted computer with Node.js 22.13+, copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell). Keep this file local; it is gitignored.
+2. Generate random values for `ADMIN_TOKEN` and `TELEGRAM_SESSION_KEY` with `node --input-type=commonjs -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Put one value in each matching `.env` field. Set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from `my.telegram.org`.
+3. Install dependencies with `npm install`, then run `npm run setup:telegram`. Enter the service account phone number, the login code delivered in Telegram, and its 2-step password if enabled. Copy the encrypted output into the local `TELEGRAM_SESSION` field in `.env`.
+4. Open the private storage channel once in the Telegram app, then run `npm run list:telegram-channels`. Copy the matching channel's signed ID (it starts with `-100`) into `TELEGRAM_STORAGE_CHAT_ID` in `.env`.
+5. In Cloudflare, add all six values from `.env` as Secret entries. The six names are `ADMIN_TOKEN`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_KEY`, `TELEGRAM_SESSION`, and `TELEGRAM_STORAGE_CHAT_ID`. The session string is encrypted, but keep both it and its encryption key secret.
+
+### Controlled upload smoke test
+
+After the secrets are deployed, create a one-day test event using the admin token:
+
+```sh
+curl -X POST 'https://byaruna-telegram-photo-vault-preview.gameecr0001.workers.dev/v1/events' \
+  -H 'Authorization: Bearer YOUR_ADMIN_TOKEN' \
+  -H 'Content-Type: application/json' \
+  -d '{"ownerRef":"camera-vault-test","visibility":"private","retentionDays":1}'
+```
+
+Use the returned `uploadToken` to upload one non-sensitive JPEG:
+
+```sh
+curl -X POST 'https://byaruna-telegram-photo-vault-preview.gameecr0001.workers.dev/v1/upload/UPLOAD_TOKEN' \
+  -F 'file=@./sample.jpg'
+```
+
+The response should be `201` with a photo ID. Check the returned gallery URL, then delete the test photo with `DELETE /v1/photos/PHOTO_ID` and the admin bearer token. Treat `uploadToken` and `galleryToken` as passwords; do not share the command output publicly.
 
 The Worker uses D1 for event metadata, keeps Telegram as the original-photo store, and streams photo parts to/from MTProto to avoid buffering full images. The Telegram transport is explicitly WebSocket for Workers. The upload path and Telegram library compatibility still need an end-to-end staging check before real guest photos are accepted. Workers Free has a 10 ms CPU limit; use a Workers plan that allows enough CPU time for MTProto requests. The account/domain request-body limit must also remain above the configured 75 MiB upload limit.
 
