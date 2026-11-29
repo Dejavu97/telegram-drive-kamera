@@ -60,9 +60,7 @@ export class TelegramStorage {
 
   async delete(messageId) {
     const client = await this.connect();
-    const { Api } = await import('teleproto');
     await client.deleteMessages(this.config.storageChatId, [Number(messageId)], { revoke: true });
-    return Api;
   }
 }
 

@@ -25,6 +25,19 @@ const bearerOK = (header) => {
   return timingSafeEqual(a, b);
 };
 
+function detectImageMime(bytes) {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'image/png';
+  if (bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (bytes.length >= 12 && bytes.toString('ascii', 4, 8) === 'ftyp' && /hei[cf]|heic|mif1/.test(bytes.toString('ascii', 8, 16))) return 'image/heic';
+  return null;
+}
+
+function safeFilename(value) {
+  const name = value.normalize('NFKC').replace(/[\r\n\0/\\]/g, '_').replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 150);
+  return name && name !== '.' && name !== '..' ? name : 'guest-photo';
+}
+
 app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
@@ -57,26 +70,31 @@ app.post('/v1/upload/:token', bodyLimit({ maxSize: config.maxUploadBytes, onErro
   const form = await c.req.formData();
   const file = form.get('file');
   if (!(file instanceof File) || file.size < 1 || file.size > config.maxUploadBytes) return c.json({ error: 'invalid_file' }, 400);
-  const mimeType = file.type || 'application/octet-stream';
-  if (!['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(mimeType)) return c.json({ error: 'unsupported_image_type' }, 415);
   const bytes = Buffer.from(await file.arrayBuffer());
+  const mimeType = detectImageMime(bytes);
+  if (!mimeType) return c.json({ error: 'unsupported_or_invalid_image' }, 415);
+  if (store.photoCount.get(event.id).total >= config.maxPhotosPerEvent) return c.json({ error: 'event_photo_limit_reached', maxPhotos: config.maxPhotosPerEvent }, 409);
   const photoId = randomUUID();
-  const safeName = file.name.replace(/[\r\n\0/\\]/g, '_').slice(0, 180) || `photo${extname(file.name)}`;
+  const safeName = safeFilename(file.name || `photo${extname(file.name)}`);
   let messageId;
   try {
     messageId = await storage.upload({ bytes, name: safeName, mimeType, eventId: event.id, photoId });
   } catch {
     return c.json({ error: 'storage_upload_failed' }, 502);
   }
-  store.addPhoto.run({ id: photoId, eventId: event.id, messageId, name: safeName, mimeType,
-    byteSize: bytes.length, sha256: sha256(bytes), now: now(), expiresAt: event.expires_at });
+  try {
+    store.addPhoto.run({ id: photoId, eventId: event.id, messageId, name: safeName, mimeType,
+      byteSize: bytes.length, sha256: sha256(bytes), now: now(), expiresAt: event.expires_at });
+  } catch (error) {
+    try { await storage.delete(messageId); } catch { console.error('orphan Telegram upload requires cleanup', { photoId, messageId }); }
+    throw error;
+  }
   return c.json({ id: photoId, byteSize: bytes.length, sha256: sha256(bytes) }, 201);
 });
 
 app.get('/v1/galleries/:token', (c) => {
   const event = store.eventByGalleryHash(tokenHash(c.req.param('token')));
   if (!event || event.expires_at <= now()) return c.json({ error: 'gallery_not_found' }, 404);
-  if (event.visibility !== 'public' && c.req.header('X-Gallery-Access') !== c.req.param('token')) return c.json({ error: 'gallery_private' }, 403);
   const photos = store.listPhotos.all(event.id).map(({ id, original_name: name, mime_type: mimeType, byte_size: byteSize, created_at: createdAt }) => ({
     id, name, mimeType, byteSize, createdAt,
     url: `${config.publicOrigin}/v1/galleries/${encodeURIComponent(c.req.param('token'))}/photos/${encodeURIComponent(id)}`,
@@ -112,6 +130,13 @@ app.delete('/v1/photos/:photoId', async (c) => {
   catch { return c.json({ error: 'storage_delete_failed' }, 502); }
   store.removePhoto.run(photo.id);
   return c.body(null, 204);
+});
+
+app.post('/v1/events/:eventId/close', async (c) => {
+  if (!bearerOK(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+  const closed = store.closeEvent.run(now(), c.req.param('eventId'));
+  if (!closed.changes) return c.json({ error: 'event_not_found_or_closed' }, 404);
+  return c.json({ id: c.req.param('eventId'), closed: true });
 });
 
 app.post('/internal/cleanup', async (c) => {

@@ -41,6 +41,7 @@ export function createStore(databaseUrl) {
     close: () => db.close(),
     eventByUploadHash: (hash) => db.prepare('SELECT * FROM events WHERE upload_token_hash = ?').get(hash),
     eventByGalleryHash: (hash) => db.prepare('SELECT * FROM events WHERE gallery_token_hash = ?').get(hash),
+    photoCount: db.prepare("SELECT count(*) AS total FROM photos WHERE event_id = ? AND state = 'ready'"),
     createEvent: db.prepare(`INSERT INTO events
       (id, owner_ref, visibility, upload_token_hash, gallery_token_hash, expires_at, created_at)
       VALUES (@id, @ownerRef, @visibility, @uploadHash, @galleryHash, @expiresAt, @now)`),
@@ -55,6 +56,7 @@ export function createStore(databaseUrl) {
     deletingPhotos: db.prepare("SELECT * FROM photos WHERE state = 'deleting' ORDER BY expires_at LIMIT ?"),
     removePhoto: db.prepare('DELETE FROM photos WHERE id = ?'),
     removeEvent: db.prepare('DELETE FROM events WHERE id = ?'),
+    closeEvent: db.prepare('UPDATE events SET closed_at = ? WHERE id = ? AND closed_at IS NULL'),
   };
 }
 

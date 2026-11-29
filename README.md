@@ -19,7 +19,7 @@ Early foundation only. No Telegram account, API credentials, hosting, or product
 2. Leave all Telegram settings empty until a dedicated service account and private channel are prepared.
 3. Install dependencies with `npm install`.
 4. Run `npm run check`, then `npm start`.
-5. Configure `TELEGRAM_SESSION` as an AES-256-GCM sealed GramJS StringSession; its key is `TELEGRAM_SESSION_KEY`.
+5. Configure `TELEGRAM_SESSION` as an AES-256-GCM sealed Teleproto StringSession; its key is `TELEGRAM_SESSION_KEY`. The interactive Telegram login/onboarding command has not been implemented yet.
 
 The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front of it; do not expose the Node process directly to the Internet.
 
@@ -28,7 +28,7 @@ The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front 
 - `GET /health` — reports whether the adapter is configured.
 - `POST /v1/events` — admin-authenticated event setup; returns one-time upload/gallery bearer secrets.
 - `POST /v1/upload/:token` — multipart field `file`; preserves accepted image bytes as uploaded.
-- `GET /v1/galleries/:token` — returns metadata; public visibility is readable by link, private visibility requires `X-Gallery-Access`.
+- `GET /v1/galleries/:token` — returns metadata. Both visibility modes use a high-entropy capability URL in this foundation; public means intended for unrestricted link sharing, private means the link must be distributed only to the couple. A login-based private ACL is not implemented yet.
 - `GET /v1/galleries/:token/photos/:photoId` — streams original bytes after SHA-256 verification.
 - `DELETE /v1/photos/:photoId` — admin-authenticated physical and metadata deletion.
 
@@ -37,10 +37,12 @@ The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front 
 - Never commit `.env`, Telegram session strings, API hashes, OAuth tokens, or real photo files.
 - Use a dedicated Telegram service account/channel, never the owner's personal Saved Messages.
 - Bot API is not used because the official hosted Bot API has a 50 MB send limit and a 20 MB download limit. MTProto avoids that specific bot-download limitation, but carries session-security and operational risks.
-- Enforce event upload quotas at the caller and reverse proxy; this initial service accepts a configurable per-file cap only and is not ready for public exposure.
+- Enforce a per-event photo cap with `MAX_PHOTOS_PER_EVENT` (default 12) and a per-file cap with `MAX_UPLOAD_BYTES` (default 75 MiB). A production reverse proxy still needs rate limiting and total event byte quotas.
 - Use random, high-entropy event tokens; store only HMAC hashes in SQLite.
 - Default retention is 90 days. `POST /internal/cleanup` runs bounded deletion and retries rows marked `deleting`; schedule it from a trusted internal cron after deployment.
-- Public galleries are opt-in and link-accessible; private galleries require a separate access check. Do not put names, phone numbers, or event details in public URLs.
+- Gallery URLs are bearer secrets. Anyone possessing one can view the gallery; do not put names, phone numbers, or event details in URLs. Visibility currently controls policy/intent only; a couple login and ACL are not implemented.
+- `POST /v1/events/:eventId/close` closes uploads without deleting the gallery.
+- `POST /internal/cleanup` requires the admin bearer token and can be scheduled by a trusted internal cron. Deletion retries are bounded to 100 photos per invocation.
 - Telegram storage is not promised as durable archival storage or compliant backup. Maintain an independent restore/export plan before launch.
 
 ## References
