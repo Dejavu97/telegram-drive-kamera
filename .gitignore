@@ -4,6 +4,9 @@
 .data/
 data/
 .env.production
+.dev.vars
+.wrangler/
+dist/
 backups/
 *.session
 *.session-journal

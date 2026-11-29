@@ -4,7 +4,20 @@ Standalone storage service for the Kamera Tamu feature. This is a new implementa
 
 ## Current state
 
-Early foundation only. No Telegram account, API credentials, hosting, or production data are connected. Telegram MTProto support is isolated in `src/telegram.mjs`.
+Preview migration to Cloudflare Workers and D1 is in progress. The preview database is separate from ByAruna Picks. No Telegram account, API credentials, or production data are connected. Telegram MTProto support is isolated in `src/telegram.mjs`.
+
+## Cloudflare preview
+
+The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001_initial.sql`. `wrangler.jsonc` targets the dedicated `byaruna-camera-vault-preview` Worker and D1 database. Do not change it to production resources until staging behavior and data retention have been reviewed.
+
+1. Install dependencies and authenticate Wrangler with the intended Cloudflare account.
+2. Apply the D1 migration with `npm run db:migrate:remote`.
+3. Set `ADMIN_TOKEN` as a Worker secret. Configure the five Telegram secrets only after the dedicated service account and private channel are ready.
+4. Deploy with `npm run deploy:cf-preview` and check `/health`.
+
+The Worker uses D1 for event metadata, keeps Telegram as the original-photo store, and streams photo parts to/from MTProto to avoid buffering full images. The Telegram transport is explicitly WebSocket for Workers. The upload path and Telegram library compatibility still need an end-to-end staging check before real guest photos are accepted. Workers Free has a 10 ms CPU limit; use a Workers plan that allows enough CPU time for MTProto requests. The account/domain request-body limit must also remain above the configured 75 MiB upload limit.
+
+The preview API is intended for controlled testing. Public Worker URLs need authentication/rate limiting before real event use. Gallery and upload tokens are bearer secrets; private galleries are unlisted links, not account-based access control.
 
 ## Requirements
 

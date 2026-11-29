@@ -11,7 +11,12 @@
     "dev": "node --watch src/server.mjs",
     "start": "node src/server.mjs",
     "setup:telegram": "node src/setup-telegram-session.mjs",
-    "check": "node --check src/server.mjs && node --check src/config.mjs && node --check src/store.mjs && node --check src/telegram.mjs && node --check src/cleanup.mjs && node --check src/setup-telegram-session.mjs"
+    "check": "node --check src/server.mjs && node --check src/config.mjs && node --check src/store.mjs && node --check src/telegram.mjs && node --check src/cleanup.mjs && node --check src/setup-telegram-session.mjs",
+    "dev:cf": "wrangler dev",
+    "deploy:cf-preview": "wrangler deploy",
+    "typecheck:cf": "node --check src/worker.mjs && node --check src/d1-store.mjs",
+    "db:migrate:local": "wrangler d1 migrations apply byaruna-camera-vault-preview --local",
+    "db:migrate:remote": "wrangler d1 migrations apply byaruna-camera-vault-preview --remote"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -19,5 +24,8 @@
     "hono": "^4.10.4",
     "teleproto": "^1.234.0",
     "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.0"
   }
 }

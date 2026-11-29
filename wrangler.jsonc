@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "byaruna-telegram-photo-vault-preview",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "vars": {
+    "MAX_UPLOAD_BYTES": "78643200",
+    "MAX_PHOTOS_PER_EVENT": "12",
+    "MAX_EVENT_BYTES": "1073741824",
+    "DEFAULT_RETENTION_DAYS": "90"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "byaruna-camera-vault-preview",
+      "database_id": "a88128d0-81e1-42c9-ad60-fb19de4f7992",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
