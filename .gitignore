@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.data/
+data/
+*.session
+*.session-journal
+*.sqlite*
+node_modules/
+dist/
+coverage/
+

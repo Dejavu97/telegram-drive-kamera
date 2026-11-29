@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ByAruna Kamera Tamu Vault</title>
+<style>
+  :root{color-scheme:dark;font:16px/1.6 system-ui,sans-serif;background:#101114;color:#f4f0e8}
+  body{max-width:860px;margin:48px auto;padding:0 20px}
+  h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.05;letter-spacing:-.04em}
+  .card{padding:24px;border:1px solid #34353a;border-radius:18px;background:#191a1f;margin:24px 0}
+  code{color:#f5c982} a{color:#f5c982} li{margin:.6em 0}
+</style>
+<body>
+  <p>BYARUNA · INTERNAL SERVICE</p>
+  <h1>Kamera Tamu<br>Photo Vault</h1>
+  <p>Fondasi penyimpanan foto acara. File asli dikirim tanpa konversi; metadata dan masa simpan dicatat terpisah.</p>
+  <div class="card"><strong>Status:</strong> fondasi awal; sambungan Telegram dan deployment belum dikonfigurasi.</div>
+  <h2>Rancangan awal</h2>
+  <ul>
+    <li>Satu channel Telegram privat yang hanya dapat diakses oleh akun layanan.</li>
+    <li>Setiap acara memakai token acak terpisah untuk unggah dan galeri.</li>
+    <li>Galeri publik atau privat mengikuti pilihan pemilik acara.</li>
+    <li>Masa simpan awal 90 hari; penghapusan harus menghapus pesan Telegram dan metadata.</li>
+    <li>File asli diperiksa dengan SHA-256 agar proses unggah/unduh dapat diverifikasi.</li>
+  </ul>
+  <h2>Catatan operasional</h2>
+  <p>Telegram MTProto bukan object storage dengan SLA atau kuota retensi yang dijanjikan. Foto acara tidak boleh dianggap aman sampai uji pemulihan, penghapusan, dan pembatasan akses selesai.</p>
+</body>
+</html>
+

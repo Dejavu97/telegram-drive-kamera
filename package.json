@@ -1,0 +1,21 @@
+{
+  "name": "byaruna-telegram-photo-vault",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Private event photo storage service using Telegram MTProto, designed for ByAruna Kamera Tamu.",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "node --watch src/server.mjs",
+    "start": "node src/server.mjs",
+    "check": "node --check src/server.mjs && node --check src/config.mjs && node --check src/store.mjs && node --check src/telegram.mjs && node --check src/cleanup.mjs"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "teleproto": "^1.234.0",
+    "hono": "^4.10.4",
+    "@hono/node-server": "^1.19.5",
+    "zod": "^4.1.12"
+  }
+}
+
