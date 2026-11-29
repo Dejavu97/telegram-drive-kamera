@@ -7,6 +7,82 @@ import { WebSocketTransport } from '../node_modules/teleproto/network/transport/
 import { Buffer } from 'node:buffer';
 
 const secretKey = (value) => createHash('sha256').update(value).digest();
+const BOT_API_MAX_DOWNLOAD_BYTES = 20_000_000;
+
+function storedMessageId(reference) {
+  try {
+    const parsed = JSON.parse(reference);
+    if (parsed?.v === 1 && parsed?.provider === 'bot-api' && parsed.messageId != null) {
+      return String(parsed.messageId);
+    }
+  } catch {}
+  return String(reference);
+}
+
+function parseBotReference(reference) {
+  try {
+    const parsed = JSON.parse(reference);
+    if (parsed?.v === 1 && parsed?.provider === 'bot-api' && parsed.messageId != null && parsed.fileId) return parsed;
+  } catch {}
+  throw new Error('Photo reference was not created with the Telegram Bot API.');
+}
+
+export class TelegramBotStorage {
+  constructor(config) {
+    this.config = config;
+  }
+
+  async request(method, body) {
+    const response = await fetch(`https://api.telegram.org/bot${this.config.botToken}/${method}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' },
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) throw new Error(`Telegram Bot API ${method} failed (${response.status}).`);
+    return result.result;
+  }
+
+  async upload({ file, name }) {
+    if (!file || file.size < 1 || file.size > BOT_API_MAX_DOWNLOAD_BYTES) {
+      throw new Error('Telegram Bot API gallery downloads are limited to 20 MB per photo.');
+    }
+    const form = new FormData();
+    form.set('chat_id', this.config.storageChatId);
+    form.set('document', file, name);
+    const response = await fetch(`https://api.telegram.org/bot${this.config.botToken}/sendDocument`, {
+      method: 'POST', body: form,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok || !result.result?.message_id || !result.result?.document?.file_id) {
+      throw new Error(`Telegram Bot API sendDocument failed (${response.status}).`);
+    }
+    return JSON.stringify({ v: 1, provider: 'bot-api', messageId: result.result.message_id,
+      fileId: result.result.document.file_id });
+  }
+
+  async downloadChunks(reference) {
+    const stored = parseBotReference(reference);
+    const info = await this.request('getFile', { file_id: stored.fileId });
+    if (!info.file_path || (info.file_size != null && info.file_size > BOT_API_MAX_DOWNLOAD_BYTES)) {
+      throw new Error('Telegram Bot API cannot download this photo; the limit is 20 MB.');
+    }
+    const response = await fetch(`https://api.telegram.org/file/bot${this.config.botToken}/${info.file_path}`);
+    if (!response.ok || !response.body) throw new Error(`Telegram Bot API file download failed (${response.status}).`);
+    const reader = response.body.getReader();
+    return {
+      next: () => reader.read(),
+      return: async () => { await reader.cancel(); return { done: true, value: undefined }; },
+    };
+  }
+
+  async delete(reference) {
+    const stored = parseBotReference(reference);
+    await this.request('deleteMessage', {
+      chat_id: this.config.storageChatId, message_id: Number(stored.messageId),
+    });
+  }
+
+  async disconnect() {}
+}
 
 async function uploadBlobInParts(client, file, name) {
   const size = file.size;
@@ -87,21 +163,21 @@ export class TelegramStorage {
 
   async download(messageId) {
     const client = await this.connect();
-    const message = await client.getMessages(this.config.storageChatId, { ids: Number(messageId) });
+    const message = await client.getMessages(this.config.storageChatId, { ids: Number(storedMessageId(messageId)) });
     if (!message?.media) throw new Error('Stored Telegram media is unavailable.');
     return Buffer.from(await client.downloadMedia(message, {}));
   }
 
   async downloadChunks(messageId) {
     const client = await this.connect();
-    const message = await client.getMessages(this.config.storageChatId, { ids: Number(messageId) });
+    const message = await client.getMessages(this.config.storageChatId, { ids: Number(storedMessageId(messageId)) });
     if (!message?.media) throw new Error('Stored Telegram media is unavailable.');
     return client.iterDownload(message, { requestSize: 512 * 1024 });
   }
 
   async delete(messageId) {
     const client = await this.connect();
-    await client.deleteMessages(this.config.storageChatId, [Number(messageId)], { revoke: true });
+    await client.deleteMessages(this.config.storageChatId, [Number(storedMessageId(messageId))], { revoke: true });
   }
 
   async disconnect() {

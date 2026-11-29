@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createD1Store } from './d1-store.mjs';
-import { TelegramStorage } from './telegram.mjs';
+import { TelegramBotStorage, TelegramStorage } from './telegram.mjs';
 
 const app = new Hono();
 const now = () => Date.now();
@@ -11,15 +11,30 @@ const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 const tokenHash = (secret, value) => createHmac('sha256', secret).update(value).digest('hex');
 
 function configured(env) {
+  const provider = env.TELEGRAM_STORAGE_PROVIDER || 'mtproto';
+  if (provider === 'bot-api') {
+    const fields = [env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_STORAGE_CHAT_ID];
+    const count = fields.filter(Boolean).length;
+    if (count !== 0 && count !== fields.length) throw new Error('Telegram Bot API configuration is incomplete.');
+    return count === fields.length ? {
+      provider, botToken: env.TELEGRAM_BOT_TOKEN, storageChatId: env.TELEGRAM_STORAGE_CHAT_ID,
+    } : null;
+  }
+  if (provider !== 'mtproto') throw new Error('Unsupported Telegram storage provider.');
   const fields = [env.TELEGRAM_API_ID, env.TELEGRAM_API_HASH, env.TELEGRAM_SESSION_KEY,
     env.TELEGRAM_SESSION, env.TELEGRAM_STORAGE_CHAT_ID];
   const count = fields.filter(Boolean).length;
   if (count !== 0 && count !== fields.length) throw new Error('Telegram configuration is incomplete.');
   return count === fields.length ? {
+    provider,
     apiId: Number(env.TELEGRAM_API_ID), apiHash: env.TELEGRAM_API_HASH,
     sessionKey: env.TELEGRAM_SESSION_KEY, encryptedSession: env.TELEGRAM_SESSION,
     storageChatId: env.TELEGRAM_STORAGE_CHAT_ID, transport: 'websocket',
   } : null;
+}
+
+function createTelegramStorage(config) {
+  return config.provider === 'bot-api' ? new TelegramBotStorage(config) : new TelegramStorage(config);
 }
 
 function adminOK(header, expected) {
@@ -79,21 +94,26 @@ app.use('*', async (c, next) => {
   return next();
 });
 
-app.get('/health', (c) => c.json({ ok: true, runtime: 'cloudflare-workers',
-  storage: configured(c.env) ? 'telegram-mtproto-configured' : 'telegram-not-configured' }));
+app.get('/health', (c) => {
+  const config = configured(c.env);
+  return c.json({ ok: true, runtime: 'cloudflare-workers',
+    storage: config ? `telegram-${config.provider}-configured` : 'telegram-not-configured' });
+});
 
 app.post('/v1/events', async (c) => {
   if (!adminOK(c.req.header('Authorization'), c.env.ADMIN_TOKEN)) return c.json({ error: 'unauthorized' }, 401);
+  const telegramConfig = configured(c.env);
+  const maxRetentionDays = telegramConfig?.provider === 'bot-api' ? 1 : 365 * 5;
   const parsed = z.object({ ownerRef: z.string().min(1).max(128),
     visibility: z.enum(['private', 'public']).default('private'),
-    retentionDays: z.number().int().min(1).max(365 * 5).optional() })
+    retentionDays: z.number().int().min(1).max(maxRetentionDays).optional() })
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: 'invalid_request', details: parsed.error.flatten() }, 400);
   const uploadToken = token();
   const galleryToken = token();
   const id = randomUUID();
   const createdAt = now();
-  const retentionDays = Number(c.env.DEFAULT_RETENTION_DAYS || 90);
+  const retentionDays = telegramConfig?.provider === 'bot-api' ? 1 : Number(c.env.DEFAULT_RETENTION_DAYS || 90);
   const expiresAt = createdAt + (parsed.data.retentionDays ?? retentionDays) * 86400_000;
   await c.get('store').createEvent({ id, ownerRef: parsed.data.ownerRef,
     visibility: parsed.data.visibility, uploadHash: tokenHash(c.env.ADMIN_TOKEN, uploadToken),
@@ -102,15 +122,16 @@ app.post('/v1/events', async (c) => {
 });
 
 app.post('/v1/upload/:token', async (c) => {
-  const telegram = configured(c.env);
-  if (!telegram) return c.json({ error: 'storage_not_configured' }, 503);
+  const telegramConfig = configured(c.env);
+  if (!telegramConfig) return c.json({ error: 'storage_not_configured' }, 503);
   const store = c.get('store');
   const uploadHash = tokenHash(c.env.ADMIN_TOKEN, c.req.param('token'));
   const event = await store.eventByUploadHash(uploadHash);
   if (!event || event.expires_at <= now() || event.closed_at) return c.json({ error: 'upload_link_expired' }, 410);
   const form = await c.req.formData();
   const file = form.get('file');
-  const maxUploadBytes = Number(c.env.MAX_UPLOAD_BYTES || 75 * 1024 * 1024);
+  const providerMax = telegramConfig.provider === 'bot-api' ? 20_000_000 : 75 * 1024 * 1024;
+  const maxUploadBytes = Math.min(Number(c.env.MAX_UPLOAD_BYTES || providerMax), providerMax);
   if (!(file instanceof File) || file.size < 1 || file.size > maxUploadBytes) {
     return c.json({ error: 'invalid_file', maxBytes: maxUploadBytes }, 400);
   }
@@ -124,7 +145,7 @@ app.post('/v1/upload/:token', async (c) => {
 
   const name = safeFilename(file.name || 'guest-photo');
   const digest = await hashBlob(file);
-  const storage = new TelegramStorage(telegram);
+  const storage = createTelegramStorage(telegramConfig);
   let messageId;
   try {
     messageId = await storage.upload({ file, name, mimeType, eventId: event.id, photoId });
@@ -153,14 +174,14 @@ app.get('/v1/galleries/:token', async (c) => {
 });
 
 app.get('/v1/galleries/:token/photos/:photoId', async (c) => {
-  const telegram = configured(c.env);
-  if (!telegram) return c.json({ error: 'storage_not_configured' }, 503);
+  const telegramConfig = configured(c.env);
+  if (!telegramConfig) return c.json({ error: 'storage_not_configured' }, 503);
   const store = c.get('store');
   const event = await store.eventByGalleryHash(tokenHash(c.env.ADMIN_TOKEN, c.req.param('token')));
   if (!event || event.expires_at <= now()) return c.json({ error: 'photo_not_found' }, 404);
   const photo = await store.photo(c.req.param('photoId'), event.id);
   if (!photo) return c.json({ error: 'photo_not_found' }, 404);
-  const storage = new TelegramStorage(telegram);
+  const storage = createTelegramStorage(telegramConfig);
   try {
     const iterator = await storage.downloadChunks(photo.telegram_message_id);
     const digest = createHash('sha256');
@@ -202,9 +223,9 @@ app.delete('/v1/photos/:photoId', async (c) => {
   const store = c.get('store');
   const photo = await store.photoById(c.req.param('photoId'));
   if (!photo) return c.json({ error: 'photo_not_found' }, 404);
-  const telegram = configured(c.env);
-  if (!telegram) return c.json({ error: 'storage_not_configured' }, 503);
-  const storage = new TelegramStorage(telegram);
+  const telegramConfig = configured(c.env);
+  if (!telegramConfig) return c.json({ error: 'storage_not_configured' }, 503);
+  const storage = createTelegramStorage(telegramConfig);
   try { await storage.delete(photo.telegram_message_id); }
   catch { return c.json({ error: 'storage_delete_failed' }, 502); }
   finally { await storage.disconnect().catch(() => {}); }
@@ -229,10 +250,10 @@ app.post('/v1/events/:eventId/rotate-gallery-link', async (c) => {
 });
 
 async function cleanupExpiredMedia(env) {
-  const telegram = configured(env);
-  if (!telegram) return { skipped: 'storage_not_configured', deleted: 0, failed: 0, eventsVisited: 0 };
+  const telegramConfig = configured(env);
+  if (!telegramConfig) return { skipped: 'storage_not_configured', deleted: 0, failed: 0, eventsVisited: 0 };
   const store = createD1Store(env.DB);
-  const storage = new TelegramStorage(telegram);
+  const storage = createTelegramStorage(telegramConfig);
   const limit = 100;
   let deleted = 0;
   let failed = 0;

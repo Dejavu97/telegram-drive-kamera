@@ -4,26 +4,31 @@ Standalone storage service for the Kamera Tamu feature. This is a new implementa
 
 ## Current state
 
-Preview migration to Cloudflare Workers and D1 is in progress. The preview database is separate from ByAruna Picks. No Telegram account, API credentials, or production data are connected. Telegram MTProto support is isolated in `src/telegram.mjs`.
+The Cloudflare preview temporarily uses the official Telegram Bot API so upload behavior can be tried before a Telegram `api_id` is available. The preview database is separate from ByAruna Picks. It is not connected to production data. The Bot API path is capped at 20,000,000 bytes per photo and test events expire after one day. Do not use this temporary Bot API mode for real events: Telegram's hosted Bot API can only delete messages younger than 48 hours.
 
 ## Cloudflare preview
 
 The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001_initial.sql`. `wrangler.jsonc` targets the dedicated `byaruna-camera-vault-preview` Worker and D1 database. Do not change it to production resources until staging behavior and data retention have been reviewed.
 
-1. Apply the D1 migration with `npm run db:migrate:remote` if setting up a new preview database.
-2. Prepare the Telegram secrets locally using the instructions below. Do not paste secret values into chat or GitHub.
-3. In Cloudflare Dashboard, open **Workers & Pages → byaruna-telegram-photo-vault-preview → Settings → Variables and Secrets**. Add `ADMIN_TOKEN` and the five Telegram values as **Secret** entries, then deploy the changes.
-4. Check `/health`. `telegram-mtproto-configured` means all five Telegram values are present; it does not prove the Telegram session or channel is valid.
+1. The preview's D1 database is already initialized. Apply migrations only when setting up a new database.
+2. Prepare the bot token and channel ID using the instructions below. Do not paste secret values into chat or GitHub.
+3. In Cloudflare Dashboard, open **Workers & Pages → byaruna-telegram-photo-vault-preview → Settings → Variables and Secrets**. Add `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_STORAGE_CHAT_ID` as **Secret** entries, then deploy the changes. `TELEGRAM_STORAGE_PROVIDER=bot-api` and the 20 MB cap are already in `wrangler.jsonc`.
+4. Check `/health`. `telegram-bot-api-configured` means the bot token and channel ID are present; it does not prove the bot can post to that channel.
 
-### Prepare Telegram secrets
+### Prepare Bot API secrets
 
-Use a dedicated Telegram account for this storage service rather than a personal account. Create a private broadcast channel with that account and keep it private. Telegram's [official API setup guide](https://core.telegram.org/api/obtaining_api_id) explains how to get `api_id` and `api_hash` from `my.telegram.org` while signed in to the service account.
+Use a private broadcast channel owned by the dedicated storage account. Create a bot with [@BotFather](https://t.me/BotFather), add it to that channel as an administrator, and allow it to post and delete messages.
 
-1. On a trusted computer with Node.js 22.13+, copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell). Keep this file local; it is gitignored.
-2. Generate random values for `ADMIN_TOKEN` and `TELEGRAM_SESSION_KEY` with `node --input-type=commonjs -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Put one value in each matching `.env` field. Set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` from `my.telegram.org`.
-3. Install dependencies with `npm install`, then run `npm run setup:telegram`. Enter the service account phone number, the login code delivered in Telegram, and its 2-step password if enabled. Copy the encrypted output into the local `TELEGRAM_SESSION` field in `.env`.
-4. Open the private storage channel once in the Telegram app, then run `npm run list:telegram-channels`. Copy the matching channel's signed ID (it starts with `-100`) into `TELEGRAM_STORAGE_CHAT_ID` in `.env`.
-5. In Cloudflare, add all six values from `.env` as Secret entries. The six names are `ADMIN_TOKEN`, `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION_KEY`, `TELEGRAM_SESSION`, and `TELEGRAM_STORAGE_CHAT_ID`. The session string is encrypted, but keep both it and its encryption key secret.
+1. On a trusted computer with Node.js 22.13+, copy `.dev.vars.example` to `.env` (`Copy-Item .dev.vars.example .env` in PowerShell). Keep this file local; it is gitignored.
+2. Put the token from @BotFather in the local `TELEGRAM_BOT_TOKEN` field. Generate a random value for `ADMIN_TOKEN` with `node --input-type=commonjs -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+3. Publish one temporary post in the private channel, then run `npm run list:bot-channels`. Copy the matching channel's ID (usually starts with `-100`) into `TELEGRAM_STORAGE_CHAT_ID` in `.env`. The helper only reads channel-post updates visible to your bot.
+4. In Cloudflare, add `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_STORAGE_CHAT_ID` as Secret entries. The bot token is the Telegram credential; do not share it.
+
+The official hosted Bot API allows sending files up to 50 MB, but downloading them is limited to 20 MB. Its `deleteMessage` method also only deletes messages less than 48 hours old. This preview deliberately caps uploads at 20,000,000 bytes and test-event retention at one day. See Telegram's [Bot API file limits](https://core.telegram.org/bots/api).
+
+### Switch back to MTProto later
+
+When Telegram allows creation of your own API app, generate an authorized user session as described under [Local setup](#local-setup). Keep the same private channel and its `TELEGRAM_STORAGE_CHAT_ID`; the Worker stores Bot API message and file identifiers together, and the MTProto reader extracts the message ID to keep earlier test photos reachable. Change `TELEGRAM_STORAGE_PROVIDER` to `mtproto`, restore `MAX_UPLOAD_BYTES` to `78643200`, add the MTProto secrets, then deploy. Keep the bot token until existing Bot API photos have been checked or deleted.
 
 ### Controlled upload smoke test
 
