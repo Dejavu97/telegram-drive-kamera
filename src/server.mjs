@@ -191,6 +191,22 @@ if (!server) {
   console.error('Install @hono/node-server before running the HTTP service.');
   process.exitCode = 1;
 } else {
-  server.serve({ fetch: app.fetch, port: config.port, hostname: '127.0.0.1' }, (info) => console.log(`camera vault listening on ${info.address}:${info.port}`));
+  const httpServer = server.serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => console.log(`camera vault listening on ${info.address}:${info.port}`));
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`received ${signal}; closing camera vault`);
+    const timeout = setTimeout(() => process.exit(1), 15_000);
+    timeout.unref();
+    httpServer.close(async () => {
+      await storage.disconnect().catch((error) => console.error('Telegram disconnect failed', error.message));
+      store.close();
+      clearTimeout(timeout);
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
 }
 

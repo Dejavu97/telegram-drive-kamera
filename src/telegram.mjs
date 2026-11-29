@@ -61,5 +61,11 @@ export class TelegramStorage {
     const client = await this.connect();
     await client.deleteMessages(this.config.storageChatId, [Number(messageId)], { revoke: true });
   }
+
+  async disconnect() {
+    if (!this.client) return;
+    await this.client.disconnect();
+    this.client = null;
+  }
 }
 

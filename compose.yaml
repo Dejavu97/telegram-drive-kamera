@@ -1,0 +1,25 @@
+services:
+  kamera-vault:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: /data/camera.sqlite
+      PORT: 8787
+      HOST: 0.0.0.0
+    expose:
+      - "8787"
+    volumes:
+      - kamera-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+
+volumes:
+  kamera-data:
+

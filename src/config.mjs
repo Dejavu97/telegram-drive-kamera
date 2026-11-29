@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 const schema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8787),
+  HOST: z.string().default('127.0.0.1'),
   PUBLIC_ORIGIN: z.url().default('http://localhost:8787'),
   ADMIN_TOKEN: z.string().min(32),
   DATABASE_URL: z.string().default('./.data/camera.sqlite'),
@@ -26,6 +27,7 @@ export function loadConfig(env = process.env) {
   }
   return Object.freeze({
     port: config.PORT,
+    host: config.HOST,
     publicOrigin: config.PUBLIC_ORIGIN,
     adminToken: config.ADMIN_TOKEN,
     databaseUrl: config.DATABASE_URL,

@@ -23,6 +23,17 @@ Early foundation only. No Telegram account, API credentials, hosting, or product
 
 The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front of it; do not expose the Node process directly to the Internet.
 
+## Container deployment
+
+1. Create a private `.env` from `.env.example`, with long random `ADMIN_TOKEN`, `TELEGRAM_SESSION_KEY`, and encrypted session value. Keep it outside Git.
+2. Set `PUBLIC_ORIGIN` to the HTTPS service origin and choose final upload and retention quotas.
+3. Run `docker compose up -d --build`. The Compose service exposes port 8787 only inside its network and persists SQLite under the named `kamera-data` volume.
+4. Put a TLS reverse proxy in front. Do not log request paths for `/v1/upload/*` or `/v1/galleries/*`: their path tokens grant access to event media.
+5. Schedule `POST /internal/cleanup` from a trusted scheduler at least daily, with the admin bearer token stored as a scheduler secret.
+6. Back up `/data/camera.sqlite` using SQLite's backup API or while the service is stopped. Do not copy only the main SQLite file while WAL mode is active.
+
+The container runs as non-root, is read-only except for `/data`, drops Linux capabilities, and has a health check. This is a deployment baseline, not a production sign-off; complete the launch gates below first.
+
 ## API sketch
 
 - `GET /health` — reports whether the adapter is configured.
@@ -44,7 +55,17 @@ The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front 
 - Uploads are rate-limited in-process by remote IP. Use a single server process behind a trusted proxy; add edge-level rate limits before horizontal scaling.
 - `POST /v1/events/:eventId/close` closes uploads without deleting the gallery.
 - `POST /internal/cleanup` requires the admin bearer token and can be scheduled by a trusted internal cron. Deletion retries are bounded to 100 photos per invocation.
+- Docker Compose persists SQLite data and handles SIGTERM/SIGINT by stopping HTTP requests, disconnecting Telegram, and closing the database.
 - Telegram storage is not promised as durable archival storage or compliant backup. Maintain an independent restore/export plan before launch.
+
+## Production launch gates
+
+- Integrate couple/admin authentication and authorization with ByAruna.
+- Verify the Telegram service account can write, read, and delete files in its private channel.
+- Run staging end-to-end checks, including interrupted upload/retry and retention deletion.
+- Configure edge-level rate limiting, request-path redaction, alerting, tested backups, and restore procedure.
+- Prepare privacy notice, consent language, reporting/deletion process, and review Telegram data-retention implications.
+- Confirm session secrets and service credentials are absent from logs, deployment artifacts, and Git history.
 
 ## References
 

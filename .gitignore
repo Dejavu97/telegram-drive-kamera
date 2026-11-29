@@ -3,6 +3,8 @@
 !.env.example
 .data/
 data/
+.env.production
+backups/
 *.session
 *.session-journal
 *.sqlite*
