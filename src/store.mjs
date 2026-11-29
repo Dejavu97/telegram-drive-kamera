@@ -69,6 +69,7 @@ export function createStore(databaseUrl) {
     removePhoto: db.prepare('DELETE FROM photos WHERE id = ?'),
     removeEvent: db.prepare('DELETE FROM events WHERE id = ?'),
     closeEvent: db.prepare('UPDATE events SET closed_at = ? WHERE id = ? AND closed_at IS NULL'),
+    rotateGalleryHash: db.prepare('UPDATE events SET gallery_token_hash = ? WHERE id = ?'),
   };
 }
 

@@ -178,6 +178,15 @@ app.post('/v1/events/:eventId/close', async (c) => {
   return c.json({ id: c.req.param('eventId'), closed: true });
 });
 
+app.post('/v1/events/:eventId/rotate-gallery-link', async (c) => {
+  if (!bearerOK(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
+  const event = store.db.prepare('SELECT id FROM events WHERE id = ?').get(c.req.param('eventId'));
+  if (!event) return c.json({ error: 'event_not_found' }, 404);
+  const galleryToken = randomToken();
+  store.rotateGalleryHash.run(tokenHash(galleryToken), event.id);
+  return c.json({ id: event.id, galleryToken });
+});
+
 app.post('/internal/cleanup', async (c) => {
   if (!bearerOK(c.req.header('Authorization'))) return c.json({ error: 'unauthorized' }, 401);
   if (!config.telegram) return c.json({ error: 'storage_not_configured' }, 503);

@@ -54,6 +54,7 @@ The container runs as non-root, is read-only except for `/data`, drops Linux cap
 - Gallery URLs are bearer secrets. Anyone possessing one can view the gallery; do not put names, phone numbers, or event details in URLs. “Private” means unlisted and accessible only to people given the secret link; it is not account-based access control.
 - Uploads are rate-limited in-process by remote IP. Use a single server process behind a trusted proxy; add edge-level rate limits before horizontal scaling.
 - `POST /v1/events/:eventId/close` closes uploads without deleting the gallery.
+- `POST /v1/events/:eventId/rotate-gallery-link` revokes the old gallery link and returns a new secret link token.
 - `POST /internal/cleanup` requires the admin bearer token and can be scheduled by a trusted internal cron. Deletion retries are bounded to 100 photos per invocation.
 - Docker Compose persists SQLite data and handles SIGTERM/SIGINT by stopping HTTP requests, disconnecting Telegram, and closing the database.
 - Telegram storage is not promised as durable archival storage or compliant backup. Maintain an independent restore/export plan before launch.
