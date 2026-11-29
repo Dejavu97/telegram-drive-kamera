@@ -14,6 +14,7 @@ The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001
 2. Prepare the bot token and channel ID using the instructions below. Do not paste secret values into chat or GitHub.
 3. In Cloudflare Dashboard, open **Workers & Pages → byaruna-telegram-photo-vault-preview → Settings → Variables and Secrets**. Add `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_STORAGE_CHAT_ID` as **Secret** entries, then deploy the changes. `TELEGRAM_STORAGE_PROVIDER=bot-api` and the 20 MB cap are already in `wrangler.jsonc`.
 4. Check `/health`. `telegram-bot-api-configured` means the bot token and channel ID are present; it does not prove the bot can post to that channel.
+5. Add a plain-text Worker variable named `CAMERA_CORS_ORIGINS` containing the exact comma-separated browser origins allowed to use upload links. Include the ByAruna production origins and the current Vercel preview origin, for example `https://byaruna.com,https://www.byaruna.com,https://YOUR-ARUNA-PREVIEW.vercel.app`. Do not add paths or trailing slashes. Cross-origin access remains disabled for origins not listed.
 
 ### Prepare Bot API secrets
 
