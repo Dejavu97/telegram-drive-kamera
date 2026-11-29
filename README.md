@@ -17,6 +17,8 @@ The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001
 
 The Worker uses D1 for event metadata, keeps Telegram as the original-photo store, and streams photo parts to/from MTProto to avoid buffering full images. The Telegram transport is explicitly WebSocket for Workers. The upload path and Telegram library compatibility still need an end-to-end staging check before real guest photos are accepted. Workers Free has a 10 ms CPU limit; use a Workers plan that allows enough CPU time for MTProto requests. The account/domain request-body limit must also remain above the configured 75 MiB upload limit.
 
+The preview includes a daily Cron Trigger at 02:00 UTC (09:00 WIB) to delete expired Telegram photos and retry rows already marked for deletion. Each run handles at most 100 photos and 100 expired events; if more than 100 photos expire per day, deletion backlog can grow. Review this cap against actual event volume before production. The cron skips work until Telegram secrets are configured. Cloudflare executes Cron Triggers in UTC.
+
 The preview API is intended for controlled testing. Public Worker URLs need authentication/rate limiting before real event use. Gallery and upload tokens are bearer secrets; private galleries are unlisted links, not account-based access control.
 
 ## Requirements

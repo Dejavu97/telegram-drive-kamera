@@ -228,11 +228,10 @@ app.post('/v1/events/:eventId/rotate-gallery-link', async (c) => {
   return c.json({ id: event.id, galleryToken });
 });
 
-app.post('/internal/cleanup', async (c) => {
-  if (!adminOK(c.req.header('Authorization'), c.env.ADMIN_TOKEN)) return c.json({ error: 'unauthorized' }, 401);
-  const telegram = configured(c.env);
-  if (!telegram) return c.json({ error: 'storage_not_configured' }, 503);
-  const store = c.get('store');
+async function cleanupExpiredMedia(env) {
+  const telegram = configured(env);
+  if (!telegram) return { skipped: 'storage_not_configured', deleted: 0, failed: 0, eventsVisited: 0 };
+  const store = createD1Store(env.DB);
   const storage = new TelegramStorage(telegram);
   const limit = 100;
   let deleted = 0;
@@ -258,14 +257,28 @@ app.post('/internal/cleanup', async (c) => {
     for (const event of events) {
       if (await store.eventPhotoCount(event.id) === 0) await store.removeEvent(event.id);
     }
-    return c.json({ deleted, failed, eventsVisited: events.length });
+    return { deleted, failed, eventsVisited: events.length };
   } finally {
     await storage.disconnect().catch(() => {});
   }
+}
+
+app.post('/internal/cleanup', async (c) => {
+  if (!adminOK(c.req.header('Authorization'), c.env.ADMIN_TOKEN)) return c.json({ error: 'unauthorized' }, 401);
+  const result = await cleanupExpiredMedia(c.env);
+  if (result.skipped) return c.json({ error: result.skipped }, 503);
+  return c.json(result);
 });
 
 app.notFound((c) => c.json({ error: 'not_found' }, 404));
 
 export default {
   fetch: (request, env, executionCtx) => app.fetch(request, env, executionCtx),
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(cleanupExpiredMedia(env).then((result) => {
+      console.log(JSON.stringify({ message: 'camera media cleanup complete', cron: controller.cron, ...result }));
+    }).catch((error) => {
+      console.error(JSON.stringify({ message: 'camera media cleanup failed', error: error?.name }));
+    }));
+  },
 };

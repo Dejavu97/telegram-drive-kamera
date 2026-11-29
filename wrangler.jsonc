@@ -5,6 +5,9 @@
   "compatibility_date": "2026-11-29",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
+  "triggers": {
+    "crons": ["0 2 * * *"]
+  },
   "vars": {
     "MAX_UPLOAD_BYTES": "78643200",
     "MAX_PHOTOS_PER_EVENT": "12",
