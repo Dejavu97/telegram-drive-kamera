@@ -11,6 +11,7 @@ const schema = z.object({
   TELEGRAM_STORAGE_CHAT_ID: z.string().optional(),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).max(100 * 1024 * 1024).default(75 * 1024 * 1024),
   MAX_PHOTOS_PER_EVENT: z.coerce.number().int().min(1).max(1000).default(12),
+  MAX_EVENT_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024 * 1024).default(1024 * 1024 * 1024),
   DEFAULT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365 * 5).default(90),
 });
 
@@ -29,6 +30,7 @@ export function loadConfig(env = process.env) {
     databaseUrl: config.DATABASE_URL,
     maxUploadBytes: config.MAX_UPLOAD_BYTES,
     maxPhotosPerEvent: config.MAX_PHOTOS_PER_EVENT,
+    maxEventBytes: config.MAX_EVENT_BYTES,
     defaultRetentionDays: config.DEFAULT_RETENTION_DAYS,
     telegram: setCount === telegramFields.length ? {
       apiId: config.TELEGRAM_API_ID,

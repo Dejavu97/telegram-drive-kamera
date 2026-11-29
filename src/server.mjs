@@ -43,6 +43,7 @@ app.use('*', async (c, next) => {
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
   c.header('X-Frame-Options', 'DENY');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   await next();
 });
 
@@ -73,19 +74,34 @@ app.post('/v1/upload/:token', bodyLimit({ maxSize: config.maxUploadBytes, onErro
   const bytes = Buffer.from(await file.arrayBuffer());
   const mimeType = detectImageMime(bytes);
   if (!mimeType) return c.json({ error: 'unsupported_or_invalid_image' }, 415);
-  if (store.photoCount.get(event.id).total >= config.maxPhotosPerEvent) return c.json({ error: 'event_photo_limit_reached', maxPhotos: config.maxPhotosPerEvent }, 409);
   const photoId = randomUUID();
+  const usage = store.db.transaction(() => {
+    store.clearStaleReservations.run(now() - 15 * 60_000);
+    const latest = store.eventByUploadHash(tokenHash(c.req.param('token')));
+    if (!latest || latest.expires_at <= now() || latest.closed_at) return 'closed';
+    if (store.photoCount.get(event.id).total >= config.maxPhotosPerEvent) return 'photo_limit';
+    const totalBytes = store.photoBytes.get(event.id).total + store.eventReservedBytes.get(event.id).total;
+    if (totalBytes + bytes.length > config.maxEventBytes) return 'byte_limit';
+    store.reservePhoto.run({ id: photoId, eventId: event.id, byteSize: bytes.length, now: now() });
+    return 'reserved';
+  })();
+  if (usage === 'closed') return c.json({ error: 'upload_link_expired' }, 410);
+  if (usage === 'photo_limit') return c.json({ error: 'event_photo_limit_reached', maxPhotos: config.maxPhotosPerEvent }, 409);
+  if (usage === 'byte_limit') return c.json({ error: 'event_storage_limit_reached', maxBytes: config.maxEventBytes }, 413);
   const safeName = safeFilename(file.name || `photo${extname(file.name)}`);
   let messageId;
   try {
     messageId = await storage.upload({ bytes, name: safeName, mimeType, eventId: event.id, photoId });
   } catch {
+    store.releaseReservation.run(photoId);
     return c.json({ error: 'storage_upload_failed' }, 502);
   }
   try {
     store.addPhoto.run({ id: photoId, eventId: event.id, messageId, name: safeName, mimeType,
       byteSize: bytes.length, sha256: sha256(bytes), now: now(), expiresAt: event.expires_at });
+    store.releaseReservation.run(photoId);
   } catch (error) {
+    store.releaseReservation.run(photoId);
     try { await storage.delete(messageId); } catch { console.error('orphan Telegram upload requires cleanup', { photoId, messageId }); }
     throw error;
   }
@@ -106,7 +122,6 @@ app.get('/v1/galleries/:token/photos/:photoId', async (c) => {
   if (!config.telegram) return c.json({ error: 'storage_not_configured' }, 503);
   const event = store.eventByGalleryHash(tokenHash(c.req.param('token')));
   if (!event || event.expires_at <= now()) return c.json({ error: 'photo_not_found' }, 404);
-  if (event.visibility !== 'public' && c.req.header('X-Gallery-Access') !== c.req.param('token')) return c.json({ error: 'gallery_private' }, 403);
   const photo = store.photo.get(c.req.param('photoId'), event.id);
   if (!photo) return c.json({ error: 'photo_not_found' }, 404);
   try {

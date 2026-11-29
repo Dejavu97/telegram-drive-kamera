@@ -37,7 +37,7 @@ The service binds to `127.0.0.1` by default. Put a trusted HTTPS proxy in front 
 - Never commit `.env`, Telegram session strings, API hashes, OAuth tokens, or real photo files.
 - Use a dedicated Telegram service account/channel, never the owner's personal Saved Messages.
 - Bot API is not used because the official hosted Bot API has a 50 MB send limit and a 20 MB download limit. MTProto avoids that specific bot-download limitation, but carries session-security and operational risks.
-- Enforce a per-event photo cap with `MAX_PHOTOS_PER_EVENT` (default 12) and a per-file cap with `MAX_UPLOAD_BYTES` (default 75 MiB). A production reverse proxy still needs rate limiting and total event byte quotas.
+- Enforce per-event photo and total-byte caps with `MAX_PHOTOS_PER_EVENT` (default 12) and `MAX_EVENT_BYTES` (default 1 GiB), plus a per-file cap with `MAX_UPLOAD_BYTES` (default 75 MiB). SQLite reservations prevent concurrent uploads from exceeding the event caps; stale reservations expire after 15 minutes.
 - Use random, high-entropy event tokens; store only HMAC hashes in SQLite.
 - Default retention is 90 days. `POST /internal/cleanup` runs bounded deletion and retries rows marked `deleting`; schedule it from a trusted internal cron after deployment.
 - Gallery URLs are bearer secrets. Anyone possessing one can view the gallery; do not put names, phone numbers, or event details in URLs. Visibility currently controls policy/intent only; a couple login and ACL are not implemented.

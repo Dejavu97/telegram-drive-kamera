@@ -32,9 +32,16 @@ export function createStore(databaseUrl) {
       expires_at INTEGER NOT NULL,
       state TEXT NOT NULL DEFAULT 'ready' CHECK (state IN ('ready', 'deleting'))
     );
+    CREATE TABLE IF NOT EXISTS upload_reservations (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+      created_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS photos_event_created ON photos(event_id, created_at);
     CREATE INDEX IF NOT EXISTS photos_expiry ON photos(expires_at);
     CREATE INDEX IF NOT EXISTS events_expiry ON events(expires_at);
+    CREATE INDEX IF NOT EXISTS upload_reservations_event ON upload_reservations(event_id);
   `);
   return {
     db,
@@ -42,12 +49,17 @@ export function createStore(databaseUrl) {
     eventByUploadHash: (hash) => db.prepare('SELECT * FROM events WHERE upload_token_hash = ?').get(hash),
     eventByGalleryHash: (hash) => db.prepare('SELECT * FROM events WHERE gallery_token_hash = ?').get(hash),
     photoCount: db.prepare("SELECT count(*) AS total FROM photos WHERE event_id = ? AND state = 'ready'"),
+    photoBytes: db.prepare("SELECT coalesce(sum(byte_size), 0) AS total FROM photos WHERE event_id = ? AND state = 'ready'"),
+    eventReservedBytes: db.prepare('SELECT coalesce(sum(byte_size), 0) AS total FROM upload_reservations WHERE event_id = ?'),
+    clearStaleReservations: db.prepare('DELETE FROM upload_reservations WHERE created_at < ?'),
     createEvent: db.prepare(`INSERT INTO events
       (id, owner_ref, visibility, upload_token_hash, gallery_token_hash, expires_at, created_at)
       VALUES (@id, @ownerRef, @visibility, @uploadHash, @galleryHash, @expiresAt, @now)`),
     addPhoto: db.prepare(`INSERT INTO photos
       (id, event_id, telegram_message_id, original_name, mime_type, byte_size, sha256, created_at, expires_at)
       VALUES (@id, @eventId, @messageId, @name, @mimeType, @byteSize, @sha256, @now, @expiresAt)`),
+    reservePhoto: db.prepare('INSERT INTO upload_reservations (id, event_id, byte_size, created_at) VALUES (@id, @eventId, @byteSize, @now)'),
+    releaseReservation: db.prepare('DELETE FROM upload_reservations WHERE id = ?'),
     listPhotos: db.prepare('SELECT id, original_name, mime_type, byte_size, sha256, created_at FROM photos WHERE event_id = ? AND state = \'ready\' ORDER BY created_at DESC'),
     photo: db.prepare('SELECT * FROM photos WHERE id = ? AND event_id = ? AND state = \'ready\''),
     expiredPhotos: db.prepare('SELECT * FROM photos WHERE expires_at <= ? ORDER BY expires_at LIMIT ?'),
