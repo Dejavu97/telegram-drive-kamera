@@ -10,6 +10,10 @@ The Cloudflare preview temporarily uses the official Telegram Bot API so upload 
 
 The Cloudflare entry point is `src/worker.mjs`; D1 schema is in `migrations/0001_initial.sql`. `wrangler.jsonc` targets the dedicated `byaruna-camera-vault-preview` Worker and D1 database. Do not change it to production resources until staging behavior and data retention have been reviewed.
 
+### Temporary internal test mode
+
+`CAMERA_RETENTION_DISABLED=true` is a temporary switch for an admin-created ByAruna internal test event. It prevents event expiry checks and skips both scheduled and manual automatic cleanup. The Wrangler config also removes the daily cron. Test photos remain in the private Telegram channel until an admin deletes them. Keep checkout closed and use only non-sensitive internal test photos. Bot API deletion is time-limited, so clear test photos from the private channel promptly and re-enable normal retention before accepting real events.
+
 1. The preview's D1 database is already initialized. Apply migrations only when setting up a new database.
 2. Prepare the bot token and channel ID using the instructions below. Do not paste secret values into chat or GitHub.
 3. In Cloudflare Dashboard, open **Workers & Pages → byaruna-telegram-photo-vault-preview → Settings → Variables and Secrets**. Add `ADMIN_TOKEN`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_STORAGE_CHAT_ID` as **Secret** entries, then deploy the changes. `TELEGRAM_STORAGE_PROVIDER=bot-api` and the 20 MB cap are already in `wrangler.jsonc`.
